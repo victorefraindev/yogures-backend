@@ -1,0 +1,11 @@
+# env y secretos
+.env
+.env.*
+!.env.example
+
+# claves
+keys/
+
+# build
+/bin
+*.exe

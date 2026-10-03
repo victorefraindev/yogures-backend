@@ -1,0 +1,495 @@
+openapi: 3.1.0
+info:
+  title: API Clientes — Yogures Cremosos
+  description: Endpoints públicos y del storefront. Todas las rutas protegidas usan la cookie `jwt` (JWT ES256 emitido por Supabase Auth).
+  version: 1.0.0
+
+components:
+  securitySchemes:
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: jwt
+      description: Cookie de sesión con el access_token de Supabase (JWT).
+  schemas:
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+          example: yogur-fresa-pequeno
+        name:
+          type: string
+          example: Yogur Fresa
+        price:
+          type: number
+          format: double
+        description:
+          type: string
+        category:
+          type: string
+        liters:
+          type: number
+          format: double
+        productImg:
+          type: string
+        size:
+          type: string
+          enum: [pequeño, grande]
+        relatedId:
+          type: string
+          description: id del yogur hermano del mismo sabor; `'null'` (texto) si no tiene.
+        status:
+          type: boolean
+          description: true = disponible.
+    ExchangeRate:
+      type: object
+      properties:
+        id:
+          type: string
+        exchange_rate_bcv:
+          type: number
+          format: double
+          description: Tasa BCV (promedio del día).
+        created_at:
+          type: string
+          example: 2026-09-25T04:00:00Z
+        update_date:
+          type: string
+          nullable: true
+          example: 2026-09-25T00:00:00-04:00
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        lastname:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        role:
+          type: string
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        status:
+          type: string
+          enum: [pendiente, comprobada, aprobada, entregada, rechazada]
+        direction:
+          type: string
+        receipt_img:
+          type: string
+          nullable: true
+          description: path del comprobante en Supabase Storage.
+        delivery_date:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    OrderItem:
+      type: object
+      properties:
+        product_id:
+          type: string
+        order_id:
+          type: string
+        price:
+          type: number
+          format: double
+        liters:
+          type: number
+          format: double
+        size:
+          type: string
+        quantity:
+          type: integer
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        description:
+          type: string
+        user_id:
+          type: string
+        status:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    CreateOrderRequest:
+      type: object
+      required: [direction, delivery_date, items]
+      properties:
+        direction:
+          type: string
+          maxLength: 200
+        delivery_date:
+          type: string
+          description: Fecha de entrega en formato YYYY-MM-DD, no puede ser anterior a hoy.
+          example: 2026-10-01
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id:
+                type: string
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 100
+    ReceiptRequest:
+      type: object
+      required: [receiptImg]
+      properties:
+        receiptImg:
+          type: string
+          description: Path del comprobante ya subido a Supabase Storage.
+  responses:
+    BadRequest:
+      description: Petición inválida.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Invalid request body
+    Forbidden:
+      description: Sin permisos para el recurso.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Forbidden
+    NotFound:
+      description: Recurso no encontrado.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Order not found
+    RateLimited:
+      description: Se excedió el límite de peticiones.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Too many requests
+    ServerError:
+      description: Error interno del servidor.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Failed to retrieve exchange rate
+    Message:
+      description: Respuesta con mensaje.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: ok
+
+paths:
+  # --- Públicos ---
+  /api/products:
+    get:
+      summary: Lista de productos
+      security: []
+      responses:
+        '200':
+          description: Todos los productos (cada fila es un tamaño concreto).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /exchange-rate:
+    get:
+      summary: Tasa BCV (historial)
+      description: Read-only. Auto-refresca desde dolarapi como máximo cada 6 h.
+      security: []
+      responses:
+        '200':
+          description: Filas de la tabla exchange_rate (la más reciente primero).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExchangeRate'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Perfil ---
+  /api/clientes/auth/profile:
+    post:
+      summary: Obtener el perfil del usuario autenticado
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Perfil del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    put:
+      summary: Actualizar el perfil del usuario autenticado
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfile'
+      responses:
+        '200':
+          description: Perfil actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Órdenes ---
+  /api/clientes/order:
+    get:
+      summary: Historial de órdenes del usuario autenticado
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Todas las órdenes del usuario.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    post:
+      summary: Crear una orden
+      description: "Validación server-side: dirección (≤200), items no vacíos (quantity 1–100), fecha YYYY-MM-DD no pasada y productos existentes/activos. Rate limit 5/min."
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '200':
+          description: Orden creada. `message` contiene el id de la orden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/clientes/order/{orderId}:
+    get:
+      summary: Detalle de una orden
+      description: Solo el dueño de la orden (o un admin) puede verla; cualquier otro obtiene 403.
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: La orden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/clientes/order/{orderId}/details:
+    get:
+      summary: Ítems de una orden
+      description: Solo el dueño de la orden (o un admin); cualquier otro obtiene 403.
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ítems de la orden.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/clientes/order/{orderId}/paymentReceipt/:
+    post:
+      summary: Registrar el comprobante de pago de una orden
+      description: El archivo se sube primero a Supabase Storage y este endpoint registra el path en la orden. Rate limit 10/min.
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptRequest'
+      responses:
+        '200':
+          description: Comprobante registrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Notificaciones ---
+  /api/clientes/notifications:
+    get:
+      summary: Notificaciones del usuario autenticado
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Notificaciones del usuario.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    post:
+      summary: Crear una notificación dirigida al admin
+      description: Rate limit 5/min. La UI del storefront no usa este endpoint hoy.
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description]
+              properties:
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Notificación creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    put:
+      summary: Marcar todas las notificaciones del usuario como leídas
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Notificaciones actualizadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '500':
+          $ref: '#/components/responses/ServerError'

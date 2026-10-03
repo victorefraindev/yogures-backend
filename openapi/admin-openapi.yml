@@ -1,0 +1,673 @@
+openapi: 3.1.0
+info:
+  title: API Administración — Yogures Cremosos
+  description: "Endpoints del panel admin. Todas las rutas requieren la cookie `jwt` con `user_role == \"admin\"` (si no: 401/403)."
+  version: 1.0.0
+
+components:
+  securitySchemes:
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: jwt
+      description: "Cookie de sesión con el access_token de Supabase (JWT). Debe contener el claim `user_role: admin`."
+  schemas:
+    Product:
+      type: object
+      properties:
+        id:
+          type: string
+          example: yogur-fresa-pequeno
+        name:
+          type: string
+          example: Yogur Fresa
+        price:
+          type: number
+          format: double
+        description:
+          type: string
+        category:
+          type: string
+        liters:
+          type: number
+          format: double
+        productImg:
+          type: string
+        size:
+          type: string
+          enum: [pequeño, grande]
+        relatedId:
+          type: string
+          description: id del yogur hermano del mismo sabor; `'null'` (texto) si no tiene.
+        status:
+          type: boolean
+          description: true = disponible.
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        lastname:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        role:
+          type: string
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        status:
+          type: string
+          enum: [pendiente, comprobada, aprobada, entregada, rechazada]
+        direction:
+          type: string
+        receipt_img:
+          type: string
+          nullable: true
+        delivery_date:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    OrderItem:
+      type: object
+      properties:
+        product_id:
+          type: string
+        order_id:
+          type: string
+        price:
+          type: number
+          format: double
+        liters:
+          type: number
+          format: double
+        size:
+          type: string
+        quantity:
+          type: integer
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        description:
+          type: string
+        user_id:
+          type: string
+        status:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    UpdateOrderStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pendiente, comprobada, aprobada, entregada, rechazada]
+    UpdateProductStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: boolean
+    RelatedProductsRequest:
+      type: object
+      required: [id, related_id]
+      properties:
+        id:
+          type: string
+        related_id:
+          type: string
+    PostNotificationRequest:
+      type: object
+      required: [description, user_id]
+      properties:
+        description:
+          type: string
+        user_id:
+          type: string
+  responses:
+    BadRequest:
+      description: Petición inválida.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Invalid request body
+    Unauthorized:
+      description: Falta la cookie o el JWT es inválido.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Invalid or expired token
+    Forbidden:
+      description: No tiene rol admin.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Forbidden: Insufficient role"
+    NotFound:
+      description: Recurso no encontrado.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: User not found
+    ServerError:
+      description: Error interno del servidor.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Failed to retrieve users
+    Message:
+      description: Respuesta con mensaje.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: ok
+
+paths:
+  # --- Públicos (compartidos) ---
+  /api/products:
+    get:
+      summary: Lista de productos
+      security: []
+      responses:
+        '200':
+          description: Todos los productos.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /exchange-rate:
+    get:
+      summary: Tasa BCV (historial)
+      security: []
+      responses:
+        '200':
+          description: Filas de la tabla exchange_rate.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    exchange_rate_bcv:
+                      type: number
+                      format: double
+                    created_at:
+                      type: string
+                    update_date:
+                      type: string
+                      nullable: true
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Sesión / usuarios ---
+  /api/admin/auth/verify-role:
+    get:
+      summary: Verificar el rol del usuario autenticado
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Rol del usuario (consulta a la DB).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role:
+                    type: string
+                    example: admin
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/users:
+    get:
+      summary: Lista de clientes
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Todos los usuarios con rol client.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/client/{userId}:
+    get:
+      summary: Perfil de un cliente específico
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Perfil del usuario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Órdenes ---
+  /api/admin/orders:
+    get:
+      summary: Todas las órdenes
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Todas las órdenes de todos los clientes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/orders/{orderId}:
+    get:
+      summary: Detalle de una orden
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: La orden.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/orders/{orderId}/details:
+    get:
+      summary: Ítems de una orden
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ítems de la orden.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/orders/{orderId}/status:
+    patch:
+      summary: Cambiar el estado de una orden
+      description: Notifica al cliente con el nuevo estado.
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrderStatusRequest'
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Productos ---
+  /api/admin/product:
+    post:
+      summary: Crear un producto
+      description: El `id` lo genera el backend (slug del nombre + tamaño).
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+      responses:
+        '201':
+          description: Producto creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/product/{productId}:
+    put:
+      summary: Editar un producto
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Product'
+      responses:
+        '200':
+          description: Producto actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    delete:
+      summary: Eliminar un producto
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Producto eliminado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/product/{productId}/status:
+    patch:
+      summary: Activar/desactivar un producto
+      security:
+        - CookieAuth: []
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductStatusRequest'
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /api/admin/product/relatedProducts:
+    patch:
+      summary: Relacionar dos yogures del mismo sabor
+      description: La relación se escribe en ambos sentidos (el frontend llama dos veces).
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RelatedProductsRequest'
+      responses:
+        '200':
+          description: Relación actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Notificaciones ---
+  /api/admin/notifications:
+    get:
+      summary: Notificaciones del admin
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Notificaciones dirigidas al admin.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    post:
+      summary: Notificar a un cliente
+      security:
+        - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostNotificationRequest'
+      responses:
+        '200':
+          description: Notificación creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+    put:
+      summary: Marcar las notificaciones del admin como leídas
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Notificaciones actualizadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/responses/Message'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  # --- Tasa BCV ---
+  /api/admin/exchange-rate:
+    post:
+      summary: Forzar el refresco de la tasa BCV desde dolarapi
+      description: Inserta una fila solo si `fechaActualizacion` difiere de la última `update_date` de la tabla.
+      security:
+        - CookieAuth: []
+      responses:
+        '200':
+          description: Resultado del refresco.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inserted:
+                    type: boolean
+                    description: true si se insertó una fila nueva; false si ya estaba al día.
+                  message:
+                    type: string
+                    example: Exchange rate updated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '502':
+          description: La API externa de dolarapi no respondió.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: Failed to fetch exchange rate from dolarapi
