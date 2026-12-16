@@ -38,6 +38,7 @@ Variables de entorno:
 - `DATABASE_URL` — connection string del pooler de Supabase.
 - `JWK_CONTENT` — contenido JSON del JWK (recomendado en la nube, secret env) **o** `JWK_PATH` con la ruta al archivo.
 - `CORS_ORIGIN_CLIENTES` / `CORS_ORIGIN_ADMIN` — orígenes permitidos (defaults locales `http://localhost:3000` / `http://localhost:5173`).
+- `PORT` — puerto HTTP; en Render lo setea la plataforma automáticamente (local/default `8080`).
 
 > Los env se leen **en runtime** (`godotenv` en `main`): `go build ./...` y `go test ./...` no necesitan nada configurado.
 
@@ -53,6 +54,7 @@ go test ./...          # tests unitarios sin DB
 
 - CI: `.github/workflows/ci.yml` (build + vet + test en PR y push a `main`).
 - Servicios compatibles: Railway, Render, Fly.io (auto-deploy desde el repo). Seteá las env vars de arriba en la plataforma; `JWK_CONTENT` como secret. Dockerfile a agregar cuando se necesite containerización.
+- Render: Build Command `go build -o app ./cmd`, Start Command `./app`; configurá `DATABASE_URL`, `JWK_CONTENT` (JSON minificado en una línea como secret env), `CORS_ORIGIN_CLIENTES` y `CORS_ORIGIN_ADMIN`. El server escucha en `$PORT` (Render lo asigna automáticamente).
 
 ## Seguridad (resumen)
 

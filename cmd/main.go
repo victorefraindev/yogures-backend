@@ -124,14 +124,20 @@ func main() {
 		admin.DELETE("/product/:productId", productHandler.DeleteProduct)
 		admin.PATCH("/product/:productId/status", productHandler.UpdateProductStatus)
 		admin.PATCH("/product/relatedProducts", productHandler.RelationateProducts)
-		admin.GET("/notifications", notificationsHandler.GetNotificationsById)
+		admin.GET("/notifications", notificationsHandler.GetAdminNotifications)
 		admin.POST("/notifications", notificationsHandler.CreateNotificationToUser)
-		admin.PUT("/notifications", notificationsHandler.UpdateNotifications)
+		admin.PUT("/notifications", notificationsHandler.UpdateAdminNotifications)
 		admin.POST("/exchange-rate", exchangeRateHandler.RefreshExchangeRate)
 	}
 
 	r.GET("/api/products", productHandler.GetProducts)
 	r.GET("/exchange-rate", exchangeRateHandler.GetExchangeRate)
 
-	r.Run(":8080")
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	if err := r.Run(":" + port); err != nil {
+		slog.Error("error starting server", "error", err)
+	}
 }

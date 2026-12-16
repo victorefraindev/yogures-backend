@@ -20,7 +20,7 @@ func NewStoreExchangeRate(db *pgxpool.Pool) *StoreExchangeRate {
 
 func (s *StoreExchangeRate) GetExchangeRate(ctx context.Context) (*[]ExchangeRate, error) {
 	var exchangeRates []ExchangeRate
-	rows, err := s.db.Query(ctx, "SELECT id, exchange_rate_bcv, created_at, update_date FROM exchange_rate")
+	rows, err := s.db.Query(ctx, "SELECT id, exchange_rate_bcv, created_at, update_date FROM exchange_rate ORDER BY update_date DESC NULLS LAST, created_at DESC")
 	if err != nil {
 		slog.Error("error in exchange_rate", "error", err)
 		return nil, err
@@ -40,7 +40,7 @@ func (s *StoreExchangeRate) GetExchangeRate(ctx context.Context) (*[]ExchangeRat
 
 func (s *StoreExchangeRate) UpsertExchangeRate(ctx context.Context, payload PayloadApi) (bool, error) {
 	var lastUpdateDate *time.Time
-	err := s.db.QueryRow(ctx, "SELECT update_date FROM exchange_rate ORDER BY update_date DESC LIMIT 1").Scan(&lastUpdateDate)
+	err := s.db.QueryRow(ctx, "SELECT update_date FROM exchange_rate ORDER BY update_date DESC NULLS LAST, created_at DESC LIMIT 1").Scan(&lastUpdateDate)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.Error("error getting last update_date", "error", err)
 		return false, err

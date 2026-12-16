@@ -24,6 +24,7 @@ components:
         price:
           type: number
           format: double
+          description: Precio en dólares (USD). En bolívares se calcula con la tasa BCV.
         description:
           type: string
         category:
@@ -88,6 +89,7 @@ components:
         price:
           type: number
           format: double
+          description: Precio total de la línea en dólares (USD) (precio unitario × quantity).
         liters:
           type: number
           format: double
