@@ -6,6 +6,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestBearerToken(t *testing.T) {
+	if got := bearerToken("Bearer abc.def.ghi"); got != "abc.def.ghi" {
+		t.Errorf("bearerToken(Bearer abc.def.ghi) = %q", got)
+	}
+	if got := bearerToken("bearer abc"); got != "abc" {
+		t.Errorf("debería aceptar el prefijo en minúsculas, got %q", got)
+	}
+	if got := bearerToken("Basic abc"); got != "" {
+		t.Errorf("no debería aceptar esquemas que no sean Bearer, got %q", got)
+	}
+	if got := bearerToken(""); got != "" {
+		t.Errorf("header vacío debería devolver cadena vacía, got %q", got)
+	}
+}
+
 func TestCanAccessResource(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

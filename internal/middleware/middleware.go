@@ -1,16 +1,31 @@
 package middleware
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jws"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 )
 
+func bearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
 func JWTAuthMiddleware(keyset jwk.Set) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		tokenString, err := c.Cookie("jwt")
-		if err != nil || tokenString == "" {
+		// Acepta Authorization: Bearer <token> (necesario cuando frontend y
+		// backend están en dominios distintos) o la cookie `jwt` (fallback).
+		tokenString := bearerToken(c.GetHeader("Authorization"))
+		if tokenString == "" {
+			tokenString, _ = c.Cookie("jwt")
+		}
+		if tokenString == "" {
 			c.JSON(401, gin.H{"error": "Missing authorization cookie"})
 			c.Abort()
 			return
